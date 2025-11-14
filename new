@@ -1,0 +1,84 @@
+// Simple AutoSwing - PIR + Servo (non-blocking)
+// Arduino Uno / Nano
+// PIR -> D2, Servo -> D9, LED -> D6, (optional) Buzzer -> D7
+
+#include <Servo.h>
+
+const int PIR_PIN = 2;
+const int SERVO_PIN = 9;
+const int LED_PIN = 6;
+const int BUZZER_PIN = 7; // optional
+
+const int OPEN_ANGLE = 90;    // servo angle when door is open
+const int CLOSED_ANGLE = 0;   // servo angle when door is closed
+
+const unsigned long AUTO_CLOSE_MS = 5000UL; // time to wait after last motion before closing
+const unsigned long PIR_DEBOUNCE_MS = 300UL; // debounce between detected transitions
+
+Servo doorServo;
+
+bool isOpen = false;
+unsigned long lastMotionMillis = 0;
+unsigned long lastPirEvent = 0;
+
+void setup() {
+  Serial.begin(9600);
+  pinMode(PIR_PIN, INPUT);
+  pinMode(LED_PIN, OUTPUT);
+  pinMode(BUZZER_PIN, OUTPUT);
+
+  digitalWrite(LED_PIN, LOW);
+  digitalWrite(BUZZER_PIN, LOW);
+
+  doorServo.attach(SERVO_PIN);
+  doorServo.write(CLOSED_ANGLE); // start closed
+  isOpen = false;
+
+  // small startup delay to allow PIR to settle
+  Serial.println("Simple AutoSwing starting. Allow PIR ~30s to stabilize if needed.");
+}
+
+void openDoor() {
+  if (!isOpen) {
+    doorServo.write(OPEN_ANGLE);
+    digitalWrite(LED_PIN, HIGH);
+    // quick beep to indicate open (optional)
+    tone(BUZZER_PIN, 1000, 80);
+    isOpen = true;
+    Serial.println("Door opened.");
+  }
+  lastMotionMillis = millis();
+}
+
+void closeDoor() {
+  if (isOpen) {
+    doorServo.write(CLOSED_ANGLE);
+    digitalWrite(LED_PIN, LOW);
+    noTone(BUZZER_PIN);
+    isOpen = false;
+    Serial.println("Door closed.");
+  }
+}
+
+void loop() {
+  unsigned long now = millis();
+  int pirVal = digitalRead(PIR_PIN);
+
+  // handle PIR detection (simple debounce)
+  if (pirVal == HIGH) {
+    if (now - lastPirEvent > PIR_DEBOUNCE_MS) {
+      lastPirEvent = now;
+      Serial.println("Motion detected.");
+      openDoor();
+    }
+  }
+
+  // auto-close when open and timeout passed
+  if (isOpen && (now - lastMotionMillis >= AUTO_CLOSE_MS)) {
+    Serial.println("Auto-close timeout reached.");
+    closeDoor();
+  }
+
+  // tiny non-blocking wait
+  delay(10);
+}
